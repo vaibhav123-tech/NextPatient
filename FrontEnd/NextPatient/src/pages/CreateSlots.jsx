@@ -1,12 +1,13 @@
 /* eslint-disable no-unused-vars */
 import axios from "axios";
 import { useState } from "react";
-
+import {useNavigate} from 'react-router-dom';
 const CreateSlots = () => {
   const [start, setstart] = useState("");
   const [end, setend] = useState("");
   const [price, setprice] = useState("");
   const [date,setdate] = useState("");
+  const navigate = useNavigate();
 
   const handlefunc = async (e) => {
     e.preventDefault();
@@ -18,7 +19,7 @@ const CreateSlots = () => {
         start_time: start,
         end_time: end,
         price,
-
+        date,
       },
       {
         headers: {
@@ -30,6 +31,9 @@ const CreateSlots = () => {
       setstart("");
       setend("");
       setprice("");
+      alert('slot created');
+      navigate('/');
+
     } catch (err) {
       console.error("Error creating slot:", err);
     }

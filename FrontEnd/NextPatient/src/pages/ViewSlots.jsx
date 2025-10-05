@@ -6,7 +6,7 @@ const DoctorAppointments = () => {
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
+  const [state,setstate] = useState(false);
   useEffect(() => {
     const fetchAppointments = async () => {
       try {
@@ -37,7 +37,6 @@ const DoctorAppointments = () => {
     try {
       const token = localStorage.getItem("doctorToken");
 
-      // For now just logging – you can connect with API later
       console.log(`Performing ${action} on appointment ${id}`);
 
       if(action == 'Completed'){
@@ -47,11 +46,33 @@ const DoctorAppointments = () => {
         setAppointments((prev) =>
       prev.map((app) =>
         app._id === id ? { ...app, status: "Completed" } : app
-      )
-    );
-
-    console.log(`Appointment ${id} marked as Completed`);
+          )
+        );
       }
+      if (action === "notify-late") {
+  await axios.post(
+    `http://localhost:3000/doctors/appointments/${id}/notify-late`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  alert("Notification sent to patient!");
+  setstate(true);
+  }
+
+    if(action === "no-show"){
+      await axios.patch(`http://localhost:3000/doctors/appointments/${id}/no-show`, {}, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+      alert('notification sent ');
+    }
+
+    if(action === "Cancel"){
+      await axios.patch(`http://localhost:3000/doctors/appointments/${id}/cancel`,{},{
+        headers:{Authorization: `Bearer ${token}`}
+      });
+      alert('cancelled')
+    }
+
     } catch (err) {
       console.error(err);
       alert("Action failed!");
@@ -118,19 +139,24 @@ const DoctorAppointments = () => {
                 </button>
                 <button
                   style={{ ...styles.button, backgroundColor: "#dc3545" }}
-                  onClick={() => handleAction(app._id, "No-show")}
+                  onClick={() => handleAction(app._id, "no-show")}
                 >
                   Mark No Show
                 </button>
-                <button
-                  style={{ ...styles.button, backgroundColor: "#0d6efd" }}
-                  onClick={() => handleAction(app._id, "send-notification")}
-                >
-                  Send Notification
-                </button>
+                {state && (
+
+  <button
+    style={{ ...styles.button, backgroundColor: "#0d6efd" }}
+    onClick={() => handleAction(app._id, "notify-late")}
+  >
+    Send Notification
+  </button>
+)}
+
+                
                 <button
                   style={{ ...styles.button, backgroundColor: "#ffc107", color: "#000" }}
-                  onClick={() => handleAction(app._id, "Cancelled")}
+                  onClick={() => handleAction(app._id, "Cancel")}
                 >
                   Cancel Appointment
                 </button>

@@ -246,17 +246,24 @@ const Payment_setup = async(req,res)=>{
   } 
 }
 
-const GetNotifications = async(req,res)=>{
-  try{
+const GetNotifications = async (req, res) => {
+  try {
     const patient_id = req.user.id;
-  const notifications = Notification.findOne({
-    patient:patient_id,
-  }).sort({createdAt:-1});
-  return res.status(200).json(notifications);
-  }catch(error){
-    return res.status(500).json({message:'error'});
+
+    const notifications = await Notification.find({
+      patient: patient_id,
+    })
+      .populate("doctor", "name email") 
+      .populate("appointment")      
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json(notifications);
+  } catch (error) {
+    console.error("Error fetching notifications:", error);
+    return res.status(500).json({ message: "Internal server error" });
   }
-}
+};
+
 
 const GetChatHistory = async(req,res)=>{
    try {

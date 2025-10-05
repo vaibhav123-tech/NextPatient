@@ -13,6 +13,7 @@ import Appointments from "./pages/Appointments"
 import Reviews from "./pages/Reviews"
 import DoctorProfile from "./pages/DoctorProfile"
 import DoctorAppointments from "./pages/ViewSlots"
+import Notifications from "./pages/Notifications"
 
 function App() {
 
@@ -33,6 +34,7 @@ function App() {
           <Route path="/reviews" element={<Reviews/>}/>
           <Route path='/doctor-profile' element ={<DoctorProfile/>}/>
           <Route path="/view-slots" element={<DoctorAppointments/>}/>
+          <Route path = "/notifications" element={<Notifications/>}/>
         </Routes>
     </>
   )

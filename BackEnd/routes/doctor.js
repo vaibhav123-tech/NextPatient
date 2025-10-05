@@ -13,7 +13,8 @@ const {
     SendNotificationForBeingLate,
     MarkAppointmentCompleted,
     NoShow,
-    GetDoctorAppointments
+    GetDoctorAppointments,
+    CancelAppointment,
 } = require("../Controllers/Doctor");
 
 // --- PUBLIC ROUTES ---
@@ -28,8 +29,9 @@ router.post("/slots", protect, CreateSlot);
 router.get("/schedule", protect, SlotSchedule);
 router.get("/my-appointments" , protect,GetDoctorAppointments);
 
-router.post("/slots/:slot_id/notify-late", protect, SendNotificationForBeingLate);
+router.post("/appointments/:appointment_id/notify-late", protect, SendNotificationForBeingLate);
 router.patch("/appointments/:appointment_id/complete", protect, MarkAppointmentCompleted);
 router.patch("/appointments/:appointment_id/no-show", protect, NoShow);
+router.patch("/appointments/:appointment_id/cancel",protect,CancelAppointment);
 
 module.exports = router;

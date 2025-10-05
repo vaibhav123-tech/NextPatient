@@ -33,7 +33,8 @@ const Navbar = () => {
               <div style={styles.dropdown}>
                 <Link to="/profile" style={styles.dropdownItem}>Profile</Link>
                 <Link to="/appointments" style={styles.dropdownItem}>Booked Appointments</Link>
-                <Link to="/available-slots" style={styles.dropdownItem}>Available Slots</Link>
+                <Link to="/notifications" style={styles.dropdownItem}>Notifications</Link>
+
                 <button
                   onClick={patientLogout}
                   style={{ ...styles.dropdownItem, border: "none", background: "none" }}

@@ -151,6 +151,7 @@ const CreateSlot = async (req, res) => {
             doctor: doctor_id,
             startTime: { $lt: endTimeObj },
             endTime: { $gt: startTimeObj },
+            date:date,
         });
 
         if (overlapSlots) {
@@ -165,6 +166,7 @@ const CreateSlot = async (req, res) => {
             startTime: startTimeObj,
             endTime: endTimeObj,
             price: price,
+            date:date,
         });
 
         return res.status(201).json(slot);
@@ -195,34 +197,45 @@ const SlotSchedule = async(req,res)=>{
     }
 }
 
-const SendNotificationForBeingLate = async(req,res)=>{
-    try{
-        const {slot_id } =req.params;
+const SendNotificationForBeingLate = async (req, res) => {
+  try {
+    const { appointment_id } = req.params;
     const doctor_id = req.doctor.id;
-    
-    const slot = await Slot.findById(slot_id).populate("bookedBy");
 
-    if (!slot) {
-            return res.status(404).json({ message: "Slot not found." });
+    const appointment = await Appointment.findById(appointment_id)
+      .populate("patient")
+      .populate("slot");
+
+    if (!appointment) {
+      return res.status(404).json({ message: "Appointment not found." });
     }
-    if (!slot.isBooked || !slot.bookedBy) {
-            return res.status(400).json({ message: "This slot is not booked by any patient." });
+
+    if (appointment.doctor.toString() !== doctor_id) {
+      return res.status(403).json({ message: "You are not authorized to send a notification for this appointment." });
     }
-    if (slot.doctor.toString() !== doctor_id) {
-            return res.status(403).json({ message: "You are not authorized to send a notification for this slot." });
+
+    if (appointment.status !== "Scheduled") {
+      return res.status(400).json({ message: "Notification can only be sent for scheduled appointments." });
     }
-    const patient_id = slot.bookedBy._id;
+
+    const patient_id = appointment.patient._id;
+
     const notification = await Notification.create({
-        patient:patient_id,
-        doctor:doctor_id,
-        type:'MissedAppointment',
-        message:'you have booked an appointment ,which is scheduled Please be on time',
-    })
+      patient: patient_id,
+      doctor: doctor_id,
+      type: "MissedAppointment",
+      message: `Your appointment scheduled at ${new Date(
+        appointment.slot.startTime
+      ).toLocaleString()} is about to start. Please be on time.`,
+    });
+
     return res.status(201).json(notification);
-    }catch(error){
-        return res.status(500).json({message:'error'});
-    }
-}
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Error sending notification." });
+  }
+};
+
 
 const MarkAppointmentCompleted = async (req, res) => {
   try {
@@ -324,5 +337,49 @@ const GetDoctorAppointments = async (req, res) => {
   }
 };
 
+const CancelAppointment = async (req, res) => {
+  try {
+    const { appointment_id } = req.params;
+    const doctor_id = req.doctor.id;
 
-module.exports = {RegisterDoctor,LoginDoctor,GetProfile ,GetDoctorAppointments, UpdateProfile , DeleteProfile , CreateSlot , SlotSchedule,SendNotificationForBeingLate,MarkAppointmentCompleted , NoShow};
+    const appointment = await Appointment.findById(appointment_id);
+
+    if (!appointment) {
+      return res.status(404).json({ message: "Appointment not found." });
+    }
+
+    if (appointment.doctor.toString() !== doctor_id) {
+      return res.status(403).json({ message: "You are not authorized to cancel this appointment." });
+    }
+
+    if (appointment.status === "Completed") {
+      return res.status(400).json({ message: "Appointment already completed." });
+    }
+
+    appointment.status = "Cancelled";
+    appointment.paymentStatus = "Refunded";
+    await appointment.save();
+
+    // Free the slot without validation error
+    await Slot.findByIdAndUpdate(
+      appointment.slot,
+      { isBooked: false, bookedBy: null },
+      { runValidators: false }
+    );
+
+    await Notification.create({
+      appointment: appointment_id,
+      doctor: doctor_id,
+      patient: appointment.patient,
+      type: "CancelledAppointment",
+      message: "Your appointment has been cancelled. Refund has been initiated."
+    });
+
+    return res.status(200).json({ message: "Appointment cancelled and slot freed." });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Server error while cancelling appointment." });
+  }
+};
+
+module.exports = {RegisterDoctor,LoginDoctor,GetProfile ,GetDoctorAppointments, UpdateProfile , DeleteProfile , CreateSlot , SlotSchedule,SendNotificationForBeingLate,MarkAppointmentCompleted , NoShow,CancelAppointment};
