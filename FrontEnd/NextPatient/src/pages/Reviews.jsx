@@ -2,6 +2,7 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { useState } from "react";
+import { useAuth } from "../Contexts/Patient";
 
 const Reviews = () => {
   const location = useLocation();
@@ -12,6 +13,8 @@ const Reviews = () => {
   const [comment, setComment] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const {user} = useAuth();
+
 
   if (!appointment) {
     return (
@@ -22,7 +25,7 @@ const Reviews = () => {
   }
 
   const doctor_id = appointment.doctor._id || appointment.doctor; // handle populated or plain id
-  const token = localStorage.getItem("patientToken");
+  
 
   const handleSubmit = async () => {
     try {
@@ -37,12 +40,13 @@ const Reviews = () => {
           comment,
         },
         {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: { Authorization: `Bearer ${user.token}` },
         }
       );
 
       alert("✅ Review submitted successfully!");
-      navigate("/appointments"); // go back to appointments
+      navigate("/appointments"); 
+
     } catch (err) {
       console.error(err);
       setError("Failed to submit review. Try again.");

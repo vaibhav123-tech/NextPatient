@@ -8,6 +8,7 @@ const Notification = require("../models/Notification");
 const Chat =require("../models/Chat");
 const bcrypt =require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { io: getIO, onlineUsers } = require('../Socket');
 
 const RegisterPatient = async (req,res,next)=>{
     const {name,email,password,gender,age,medicalHistory} = req.body;
@@ -80,41 +81,56 @@ const Profile = async (req,res)=>{
   }
 }
 
-const BookSlot = async (req,res)=>{
-  try{
-    const {slot_id , doctor_id} = req.body;
+const BookSlot = async (req, res) => {
+  try {
+    const io = getIO();
+    const { slot_id, doctor_id } = req.body;
     const patient_id = req.user.id;
 
-    console.log(patient_id);
+    console.log("Booking slot for patient:", patient_id);
 
-  const slot = await Slot.findById(slot_id);
-  if (!slot || slot.isBooked) {
+    const slot = await Slot.findById(slot_id);
+    if (!slot || slot.isBooked) {
       return res.status(400).json({ error: "Slot not available" });
+    }
+
+    const appointment = new Appointment({
+      patient: patient_id,
+      doctor: doctor_id,
+      slot: slot_id,
+      paymentStatus: "Pending",
+      status: "Scheduled",
+    });
+
+    await appointment.save();
+
+    slot.isBooked = true;
+    slot.bookedBy = patient_id;
+    await slot.save();
+
+    // --- Notify doctor via Socket.IO ---
+    const doctorSocket = onlineUsers[doctor_id];
+    if (doctorSocket) {
+      io.to(doctorSocket).emit("slotBooked", {
+        appointmentId: appointment._id,
+        patientId: patient_id,
+        message: "A new slot has been booked.",
+      });
+    }
+
+    res.status(200).json(appointment);
+  } catch (error) {
+    console.error("Error in BookSlot:", error.message, error.stack);
+    res.status(500).json({ message: error.message });
   }
-  const appoitment = new Appointment({
-    patient:patient_id,
-    doctor:doctor_id,
-    slot:slot_id,
-    paymentStatus:"Pending",
-    status: "Scheduled",  
-  });
-  await appoitment.save();
-
-  slot.isBooked = true;
-  slot.bookedBy = patient_id;
-  await slot.save();
-
-  res.status(200).json(appoitment);
-  }
-  catch(error){
-  console.error("Error in BookSlot:", error.message, error.stack);
-  res.status(500).json({message: error.message});
-}
-
-}
+};
 
 const AddReview = async(req,res)=>{
   try{
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ message: "Authentication error, user ID not found." });
+    }
+    const io = getIO();
     const {doctor_id,rating,comment} = req.body;
     const patient_id = req.user.id;
     console.log("patient:", patient_id);
@@ -143,9 +159,19 @@ console.log("Found appointment:", appointment);
     const avgRating = result.length > 0 ? result[0].avgRating : 0;
 
     await Doctor.findByIdAndUpdate(doctor_id, { rating: avgRating });
+    const doctorSocket = onlineUsers[doctor_id];
+    if (doctorSocket) {
+      io.to(doctorSocket).emit("newReview", {
+        patientId: patient_id,
+        rating,
+        comment,
+        message: "You have a new review from a patient.",
+      });
+    }
+
   res.status(200).json(review);
   }catch(error){
-    res.status(400).json({message:'chle ja bsdk'});
+    res.status(400).json({message:error.message});
   }
 }
 
@@ -191,7 +217,7 @@ const ViewParticularDoctor = async(req,res)=>{
 const CancelSlot = async(req,res)=>{
   try{
     const {slot_id} = req.body;
-
+    const io = getIO();
   const slot = await Slot.findById(slot_id);
   if(!slot || !slot.isBooked){
     return res.json({message:'first book the slot and then cancel it'});
@@ -211,6 +237,16 @@ const CancelSlot = async(req,res)=>{
       appointment.paymentStatus = "Refunded"; 
       await appointment.save();
     }
+    const doctorSocket = onlineUsers[appointment.doctor.toString()];
+
+if (doctorSocket) {
+  io.to(doctorSocket).emit("slotCancelled", {
+    appointmentId: appointment._id,
+    patientId: req.user.id,
+    message: "A patient has cancelled their slot.",
+  });
+}
+
     res.status(200).json({ message: "Slot cancelled successfully", slot });
   }catch(error){
     return res.status(500).json({message:'error'});
@@ -219,6 +255,7 @@ const CancelSlot = async(req,res)=>{
 
 const Payment_setup = async(req,res)=>{
   const {appointment_id ,amount,paymentType}=req.body;
+  const io = getIO();
   const patient_id = req.user.id;
   const appointment = await Appointment.findById(appointment_id);
   if(appointment.paymentStatus == 'Paid'){
@@ -242,6 +279,17 @@ const Payment_setup = async(req,res)=>{
     appointment.paymentStatus = "Paid"; 
     await appointment.save();
     console.log(pay);
+
+     const doctorSocket = onlineUsers[appointment.doctor.toString()];
+    if (doctorSocket) {
+        io.to(doctorSocket).emit("paymentCompleted", {
+            appointmentId: appointment._id,
+            patientId: patient_id,
+            amount,
+            message: "A patient has completed the payment for their appointment.",
+        });
+    }
+
     return res.json(pay);
   } 
 }
@@ -249,7 +297,7 @@ const Payment_setup = async(req,res)=>{
 const GetNotifications = async (req, res) => {
   try {
     const patient_id = req.user.id;
-
+    
     const notifications = await Notification.find({
       patient: patient_id,
     })

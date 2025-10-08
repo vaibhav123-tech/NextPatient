@@ -15,6 +15,8 @@ const {
     NoShow,
     GetDoctorAppointments,
     CancelAppointment,
+    GetConversations,
+    GetDoctorChatHistory,
 } = require("../Controllers/Doctor");
 
 // --- PUBLIC ROUTES ---
@@ -33,5 +35,7 @@ router.post("/appointments/:appointment_id/notify-late", protect, SendNotificati
 router.patch("/appointments/:appointment_id/complete", protect, MarkAppointmentCompleted);
 router.patch("/appointments/:appointment_id/no-show", protect, NoShow);
 router.patch("/appointments/:appointment_id/cancel",protect,CancelAppointment);
+router.get("/conversations",protect,GetConversations);
+router.get("/chat/:patientId", protect, GetDoctorChatHistory);
 
 module.exports = router;

@@ -8,6 +8,7 @@ const Notification = require("../models/Notification");
 const Chat =require("../models/Chat");
 const bcrypt =require("bcrypt");
 const jwt = require("jsonwebtoken");
+const { io: getIO, onlineUsers } = require('../Socket');
 
 const RegisterDoctor = async(req,res)=>{
     try{
@@ -152,6 +153,7 @@ const CreateSlot = async (req, res) => {
             startTime: { $lt: endTimeObj },
             endTime: { $gt: startTimeObj },
             date:date,
+            
         });
 
         if (overlapSlots) {
@@ -168,11 +170,23 @@ const CreateSlot = async (req, res) => {
             price: price,
             date:date,
         });
+        const io = getIO();
+        for (let patientId in onlineUsers) {
+            io.to(onlineUsers[patientId]).emit("newSlot", {
+                doctorId: doctor_id,
+                slotId: slot._id,
+                startTime: slot.startTime,
+                endTime: slot.endTime,
+                price: slot.price,
+                date: slot.date,
+                message: "A new slot is available",
+            });
+        }
 
         return res.status(201).json(slot);
     } catch (error) {
         console.error(error);
-        return res.status(500).json({ message: 'Error creating slot' });
+        return res.status(500).json({ message: error.message});
     }
 };
 
@@ -199,6 +213,7 @@ const SlotSchedule = async(req,res)=>{
 
 const SendNotificationForBeingLate = async (req, res) => {
   try {
+    const io = getIO();
     const { appointment_id } = req.params;
     const doctor_id = req.doctor.id;
 
@@ -229,6 +244,19 @@ const SendNotificationForBeingLate = async (req, res) => {
       ).toLocaleString()} is about to start. Please be on time.`,
     });
 
+    const socketId = onlineUsers[patient_id];
+    if (socketId) {
+      io.to(socketId).emit("late", {
+        type: "MissedAppointment",
+        doctorId: doctor_id,
+        patientId: patient_id,
+        appointmentId: appointment._id,
+        slot: appointment.slot,
+        message: notification.message,
+        createdAt: notification.createdAt,
+      });
+    }
+
     return res.status(201).json(notification);
   } catch (error) {
     console.error(error);
@@ -239,6 +267,7 @@ const SendNotificationForBeingLate = async (req, res) => {
 
 const MarkAppointmentCompleted = async (req, res) => {
   try {
+    const io = getIO();
     const { appointment_id } = req.params;
     const doctor_id = req.doctor.id;
 
@@ -259,6 +288,28 @@ const MarkAppointmentCompleted = async (req, res) => {
     appointment.status = "Completed";
     await appointment.save();
 
+     const patient_id = appointment.patient._id;
+
+    const notification = await Notification.create({
+      patient: patient_id,
+      doctor: doctor_id,
+      type: "AppointmentCompleted",
+      message: "Your appointment has been marked as completed. Please leave a review.",
+    });
+
+    const socketId = onlineUsers[patient_id];
+    if (socketId) {
+      io.to(socketId).emit("appointmentCompleted", {
+        type: "AppointmentCompleted",
+        doctorId: doctor_id,
+        patientId: patient_id,
+        appointmentId: appointment._id,
+        message: notification.message,
+        createdAt: notification.createdAt,
+      });
+    }
+
+
     return res.status(200).json({
       message: "Appointment marked as completed successfully.",
       appointment,
@@ -270,6 +321,7 @@ const MarkAppointmentCompleted = async (req, res) => {
 
 const NoShow = async(req,res)=>{
     try{
+      const io = getIO();
         const {appointment_id} = req.params;
     const doctor = req.doctor.id;
     const appointment =await Appointment.findById(appointment_id);
@@ -312,6 +364,19 @@ const NoShow = async(req,res)=>{
     })
     await Promise.all(notification);
     //web socket logic 
+    alterAppointments.forEach((appt) => {
+      const socketId = onlineUsers[appt.patient._id];
+      if (socketId) {
+        io.to(socketId).emit("slotAvailable", {
+          type: "SlotAvailable",
+          doctorId: doctor.id,
+          patientId: appt.patient._id,
+          appointmentId: appt._id,
+          message: "An earlier slot is now available. You can try to reschedule.",
+          createdAt: new Date(),
+        });
+      }
+    });
     return res.status(200).json({message:'done'});
     }catch(error){
         return res.status(400),json({message:'error'});
@@ -339,6 +404,7 @@ const GetDoctorAppointments = async (req, res) => {
 
 const CancelAppointment = async (req, res) => {
   try {
+    const io = getIO();
     const { appointment_id } = req.params;
     const doctor_id = req.doctor.id;
 
@@ -367,13 +433,26 @@ const CancelAppointment = async (req, res) => {
       { runValidators: false }
     );
 
-    await Notification.create({
+    const notify = await Notification.create({
       appointment: appointment_id,
       doctor: doctor_id,
       patient: appointment.patient,
       type: "CancelledAppointment",
       message: "Your appointment has been cancelled. Refund has been initiated."
     });
+
+    const socketId = onlineUsers[appointment.patient.toString()];
+    if (socketId) {
+      io.to(socketId).emit("appointmentCancelled", {
+        notificationId: notify._id,
+        appointmentId: appointment._id,
+        doctorId: doctor_id,
+        patientId: appointment.patient,
+        type: notify.type,
+        message: notify.message,
+        createdAt: notify.createdAt,
+      });
+    }
 
     return res.status(200).json({ message: "Appointment cancelled and slot freed." });
   } catch (error) {
@@ -382,4 +461,43 @@ const CancelAppointment = async (req, res) => {
   }
 };
 
-module.exports = {RegisterDoctor,LoginDoctor,GetProfile ,GetDoctorAppointments, UpdateProfile , DeleteProfile , CreateSlot , SlotSchedule,SendNotificationForBeingLate,MarkAppointmentCompleted , NoShow,CancelAppointment};
+const GetConversations = async (req, res) => {
+    try {
+        const doctorId = req.doctor.id;
+        const chats = await Chat.find({ doctor: doctorId })
+            .populate("patient", "name email") 
+            .sort({ "messages.timestamp": -1 }); 
+
+        const conversations = chats.map(chat => chat.patient);
+
+        res.status(200).json(conversations);
+    } catch (error) {
+        console.error("Error fetching conversations:", error);
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+const GetDoctorChatHistory = async (req, res) => {
+    try {
+        const { patientId } = req.params;
+        const doctorId = req.doctor.id;
+
+        const chat = await Chat.findOne({
+            patient: patientId,
+            doctor: doctorId,
+        });
+
+        // If no chat exists yet, return an empty array.
+        if (!chat) {
+            return res.status(200).json([]);
+        }
+
+        // Otherwise, return the messages from the found chat.
+        res.status(200).json(chat.messages);
+    } catch (error) {
+        console.error("Error fetching doctor's chat history:", error);
+        res.status(500).json({ message: "Internal server error." });
+    }
+};
+
+module.exports = {RegisterDoctor,LoginDoctor,GetProfile ,GetDoctorAppointments, UpdateProfile , DeleteProfile , CreateSlot , SlotSchedule,SendNotificationForBeingLate,MarkAppointmentCompleted , NoShow,CancelAppointment,GetConversations,GetDoctorChatHistory};

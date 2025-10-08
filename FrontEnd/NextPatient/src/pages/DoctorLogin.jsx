@@ -19,11 +19,10 @@ const DoctorLogin = () => {
     const res = await axios.post("http://localhost:3000/doctors/login", {
       email,
       password,
-      name,
     });
 
     const doctorData = res.data.doctor; 
-    login(res.data.doctor);
+    login(res.data);
     localStorage.setItem("doctorToken", res.data.token); 
      localStorage.setItem("doctor", JSON.stringify(doctorData));
     setTimeout(() => navigate("/"), 50); // redirect to home

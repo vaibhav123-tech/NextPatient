@@ -22,7 +22,7 @@ const LoginPage = () => {
       });
 
       // call context login
-      login(res.data.User, res.data.token);
+      login(res.data);
 
       // also save in localStorage
       localStorage.setItem("patientToken", res.data.token);
